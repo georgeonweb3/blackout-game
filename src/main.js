@@ -361,7 +361,7 @@ class GameScene extends Phaser.Scene {
     this.checkpoint = { x: this.spawn.x, y: this.spawn.y };
     this.health = 100; this.oil = 100; this.starsGot = 0;
     this.invulnUntil = 0; this.finished = false; this.dead = false;
-    this.startTime = this.time.now;
+    this.elapsedMs = 0; // active-play time only (excludes pause / game-over / win panel)
 
     this.physics.add.collider(this.player, this.solids);
     this.bindWispOverlaps();
@@ -442,9 +442,11 @@ class GameScene extends Phaser.Scene {
     this.hudTime = this.add.text(206, 38, "0:00", { fontFamily: "Arial", fontSize: "15px", color: "#cfe0ff" });
     hud.add(this.hudTime);
     hud.add(this.add.text(VIEW_W / 2, 16, L.name, { fontFamily: "Arial Black, Arial", fontSize: "17px", color: "#e6efff", stroke: "#0b1026", strokeThickness: 3 }).setOrigin(0.5, 0));
-    const pauseBtn = this.add.text(VIEW_W - 16, 12, "❚❚", { fontFamily: "Arial", fontSize: "20px", color: "#ffd94d", backgroundColor: "#0e1430", padding: { x: 8, y: 4 } }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
+    // Scene-level (not in the scrollFactor-0 HUD container) so its hit area
+    // stays aligned with the drawn icon when the camera scrolls.
+    const pauseBtn = this.add.text(VIEW_W - 16, 12, "❚❚", { fontFamily: "Arial", fontSize: "20px", color: "#ffd94d", backgroundColor: "#0e1430", padding: { x: 8, y: 4 } }).setOrigin(1, 0).setScrollFactor(0).setDepth(41).setInteractive({ useHandCursor: true });
     pauseBtn.on("pointerdown", () => this.togglePause());
-    hud.add(pauseBtn);
+    this.pauseBtn = pauseBtn;
   }
 
   buildTouchControls() {
@@ -496,13 +498,22 @@ class GameScene extends Phaser.Scene {
   }
 
   menuBtn(container, x, y, label, cb) {
+    // Scene-level (NOT inside the scrollFactor-0 container): Phaser 3.60
+    // hit-tests interactive Container children with the camera scroll applied,
+    // so clicks miss by the scroll offset once the camera has moved.
     const t = this.add.text(x, y, label, { fontFamily: "Arial Black, Arial", fontSize: "22px", color: "#0b1026", backgroundColor: "#ffd94d", padding: { x: 20, y: 9 } })
-      .setOrigin(0.5).setInteractive({ useHandCursor: true });
+      .setOrigin(0.5).setScrollFactor(0).setDepth(71).setInteractive({ useHandCursor: true });
     t.on("pointerover", () => t.setBackgroundColor("#ffe98a"));
     t.on("pointerout", () => t.setBackgroundColor("#ffd94d"));
     t.on("pointerdown", () => { Snd.click(); cb(); });
-    container.add(t);
+    if (container) (container._btns = container._btns || []).push(t);
     return t;
+  }
+
+  destroyOverlay(c) {
+    if (!c) return;
+    (c._btns || []).forEach((b) => b.destroy());
+    c.destroy();
   }
 
   togglePause() {
@@ -510,7 +521,8 @@ class GameScene extends Phaser.Scene {
     if (this.paused) {
       this.paused = false;
       this.physics.world.resume();
-      if (this.pauseUI) this.pauseUI.destroy();
+      this.destroyOverlay(this.pauseUI);
+      this.pauseUI = null;
     } else {
       this.paused = true;
       this.physics.world.pause();
@@ -529,7 +541,7 @@ class GameScene extends Phaser.Scene {
     this.finished = true;
     Snd.generator(); Snd.stopAmbient();
     this.player.setVelocity(0, 0);
-    const secs = Math.floor((this.time.now - this.startTime) / 1000);
+    const secs = Math.floor(this.elapsedMs / 1000);
     // save
     const prevStars = Save.data.stars[this.levelIdx] || 0;
     Save.data.stars[this.levelIdx] = Math.max(prevStars, this.starsGot);
@@ -561,6 +573,7 @@ class GameScene extends Phaser.Scene {
 
   update(time, deltaMs) {
     if (this.paused) return;
+    if (!this.finished && !this.dead) this.elapsedMs += Math.min(deltaMs, 100);
     const dt = Math.min(deltaMs, 50) / 1000;
     const p = this.player;
     const cam = this.cameras.main;
@@ -679,7 +692,7 @@ class GameScene extends Phaser.Scene {
     this.oilBar.width = Math.max(0, this.oil * 1.5);
     this.oilBar.fillColor = this.oil < 25 ? 0xff5c5c : 0xffb84d;
     this.hudStars.setText(`★ ${this.starsGot}/3`);
-    const secs = Math.floor((time - this.startTime) / 1000);
+    const secs = Math.floor(this.elapsedMs / 1000);
     this.hudTime.setText(`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`);
   }
 }
