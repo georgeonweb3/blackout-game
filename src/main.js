@@ -107,10 +107,16 @@ function makeTextures(scene) {
   for (let i = 0; i < 4; i++) g.fillTriangle(i * 8, T, i * 8 + 4, 8, i * 8 + 8, T);
   g.fillStyle(0x6b7bb0, 1); g.fillRect(0, T - 4, T, 4);
   g.generateTexture("spike", T, T);
-  // star
+  // star (Phaser 3.60 Graphics has no fillStar — draw the 5-point polygon manually)
   g.clear();
   g.fillStyle(0xffd94d, 1);
-  g.fillStar(12, 12, 5, 5, 11);
+  const starPts = [];
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 11 : 5;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    starPts.push({ x: 12 + Math.cos(a) * r, y: 12 + Math.sin(a) * r });
+  }
+  g.fillPoints(starPts, true);
   g.fillStyle(0xfff3b0, 1); g.fillCircle(12, 12, 3);
   g.generateTexture("star", 24, 24);
   // oil can
